@@ -1,14 +1,22 @@
 # Revenue Systems Reconciler
 
-Salesforce (commercial) and NetSuite (delivery) hold the same deals and never sync. They drift, and nobody notices until delivery works the wrong contract value or a VP's report is wrong. This engine compares the two, classifies every disagreement by a documented SOP, proposes a fix or routes it to a named owner, and tags each one with a root cause so the weekly rollup points at the fix that retires the most incidents.
+Salesforce holds the commercial version of a deal and NetSuite holds the delivery and finance version. They drift. A contract value reads $480k in one and $500k in the other, an owner goes stale, a project never gets opened after the deal closes. Nobody notices until delivery bills the wrong amount or a VP's forecast is wrong, and by then it is a cleanup, not a catch.
 
-It proposes corrections. It never writes to a live system. The metric that matters is how few preventable discrepancies the business keeps creating, not how many the engine catches.
+Most tools stop at the alert. This one records whether a claimed fix actually held on the next run, and flags the ones that did not. That is the difference between catching the same problem every week and retiring it.
+
+The engine compares the two systems, classifies every disagreement against a documented SOP, proposes the correct value or routes it to a named owner, and tags a root cause so the weekly rollup points at the fix that removes the most incidents. It proposes corrections and never writes to a live system. The metric that matters is how few preventable discrepancies the business keeps creating, not how many the engine catches.
 
 [→ Live dashboard](https://raw.githack.com/sholayy/revenue-systems-reconciler/main/output/dashboard.html) · one run against the mock data in `/data/`.
 
 ![System flow map](docs/flowmap.png)
 
 Blue is built and automated. Amber is built but routed to a person. Grey dashed is not yet wired into the flow above. Inputs are CSV snapshots, not live APIs.
+
+## The pitch
+
+> It reconciles the commercial and delivery versions of a deal across Salesforce and NetSuite, and it proves whether a claimed fix actually held instead of just re-alerting.
+
+The longer version: sales and delivery run on different systems, the same deal lives in both, and they drift. Salesforce says the contract is $480k, NetSuite says $500k, or a project never gets opened after the deal closes. Nobody catches it until delivery bills the wrong number or the forecast is off, and by then it is a cleanup. This engine compares the two against a written SOP, proposes the right value or routes it to an owner, and tags a root cause. The part that matters most is that it does not just alert: when someone records a fix, the next run checks whether it held and a second person verifies it, so a real fix is told apart from a claim that quietly failed. It never writes to live systems, by design, because authorizing a change to finance data is a human call. The goal is not catching more errors. It is the business creating fewer of them.
 
 ## How it works
 
