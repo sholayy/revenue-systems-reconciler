@@ -38,7 +38,7 @@ from rules import canonical_incident_key
 TENANT = "acme"
 OPP = "OPP-1"
 SF = b"salesforce-export"
-NS = b"mission-control-export"
+NS = b"netsuite-export"
 RULESET = "v1"
 FIELD_CONCEPTS = [
     "customer_name", "commercial_approval_status", "opportunity_owner",

@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from db.models import (
+    classification_decisions,
     incident_occurrences,
     incidents,
     resolution_events,
@@ -96,21 +97,48 @@ def get_incident(session: Session, *, tenant_id: str, episode_id: uuid.UUID) -> 
     if row is None:
         return None
 
+    # Each occurrence is one detection. Join its backing classification
+    # decision so the trail carries the actual disagreement (the two systems'
+    # values and which rule applied), not just that something was detected.
     occ_rows = session.execute(
-        select(incident_occurrences)
+        select(
+            incident_occurrences.c.id,
+            incident_occurrences.c.decision_id,
+            incident_occurrences.c.detected_at,
+            incident_occurrences.c.bucket,
+            incident_occurrences.c.action,
+            classification_decisions.c.concept,
+            classification_decisions.c.rule_applied,
+            classification_decisions.c.root_cause,
+            classification_decisions.c.reason,
+            classification_decisions.c["values"].label("decision_values"),
+        )
+        .select_from(
+            incident_occurrences.outerjoin(
+                classification_decisions,
+                incident_occurrences.c.decision_id == classification_decisions.c.id,
+            )
+        )
         .where(incident_occurrences.c.incident_id == episode_id)
         .order_by(incident_occurrences.c.detected_at.asc(), incident_occurrences.c.id.asc())
     ).all()
-    occurrences = [
-        {
+    occurrences = []
+    for o in occ_rows:
+        vals = o.decision_values or {}
+        occurrences.append({
             "id": str(o.id),
             "decision_id": str(o.decision_id) if o.decision_id else None,
             "detected_at": o.detected_at,
             "bucket": o.bucket,
             "action": o.action,
-        }
-        for o in occ_rows
-    ]
+            "concept": o.concept,
+            "rule_applied": o.rule_applied,
+            "root_cause": o.root_cause,
+            "reason": o.reason,
+            "sf_value": vals.get("sf_value"),
+            "ns_value": vals.get("ns_value"),
+            "winning_system": vals.get("winning_system"),
+        })
 
     resolution = None
     if row.resolution_event_id is not None:
@@ -122,6 +150,7 @@ def get_incident(session: Session, *, tenant_id: str, episode_id: uuid.UUID) -> 
                 "id": str(r.id),
                 "actor": r.actor,
                 "resolved_at": r.resolved_at,
+                "note": r.note,
                 "contradicted": row.claim_contradicted,
             }
 
@@ -137,6 +166,7 @@ def get_incident(session: Session, *, tenant_id: str, episode_id: uuid.UUID) -> 
                 "id": str(v.id),
                 "actor": v.actor,
                 "verified_at": v.verified_at,
+                "note": v.note,
             }
 
     return {

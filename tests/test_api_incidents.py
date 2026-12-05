@@ -82,3 +82,36 @@ def test_pagination_and_state_filter(client):
 
     filtered = client.get("/incidents", params={"state": "open"}).json()
     assert all(inc["state"] == "open" for inc in filtered["incidents"])
+
+
+def test_demo_seed_over_http_builds_readable_trail(client):
+    # Seeding over HTTP produces the demonstration history, and the read
+    # endpoints return the full evidence trail a reviewer walks: the operator's
+    # claim note, the independent verification, and the disagreement values.
+    seed = client.post("/demo/seed")
+    assert seed.status_code == 200
+    body = seed.json()
+    assert body["runs"] == 3
+    assert body["episodes"] >= 7
+
+    listing = client.get("/incidents", params={"limit": 200}).json()
+    corrected = next(i for i in listing["incidents"] if i["state"] == "corrected")
+    contradicted = next(i for i in listing["incidents"] if i["claim_contradicted"])
+
+    hero = client.get(f"/incidents/{corrected['id']}").json()
+    assert hero["resolution"]["note"]
+    assert hero["verification"]["actor"] != hero["resolution"]["actor"]
+    assert hero["occurrences"][0]["concept"] == "contract_value"
+    assert str(hero["occurrences"][0]["sf_value"]) == "480000"
+
+    contra = client.get(f"/incidents/{contradicted['id']}").json()
+    assert contra["state"] == "open"
+    assert contra["resolution"]["contradicted"] is True
+    assert contra["verification"] is None
+
+
+def test_demo_seed_is_idempotent_over_http(client):
+    first = client.post("/demo/seed").json()
+    second = client.post("/demo/seed").json()
+    assert first["episodes"] == second["episodes"]
+    assert first["hero_incident_key"] == second["hero_incident_key"]

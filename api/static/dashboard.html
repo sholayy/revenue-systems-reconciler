@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revenue Systems Reconciler — Incident lifecycle</title>
+<style>
+  :root {
+    --bg: #f6f8fb; --panel: #ffffff; --ink: #152239; --muted: #65758a;
+    --subtle: #8995a8; --line: #e5eaf1;
+    --blue: #3768d6; --blue-bg: #eaf0ff; --blue-text: #2857b3;
+    --green: #277460; --green-bg: #e8f5f0; --green-text: #1f6150;
+    --amber: #b67a26; --amber-bg: #fff5e6; --amber-text: #a46c1d;
+    --red: #bf5d4b; --red-bg: #fff1ed; --red-text: #a44b3a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 1120px; margin: 0 auto; padding: 36px 24px 64px; }
+  .topline { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .brand { font-size: 11px; letter-spacing: 0.12em; font-weight: 700; color: #3866b2; text-transform: uppercase; }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .livebadge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--green-bg); color: var(--green);
+    padding: 6px 12px; border-radius: 100px; font-size: 11px; font-weight: 700;
+  }
+  .livebadge::before { content: ""; background: #299475; width: 7px; height: 7px; border-radius: 50%; }
+  .livebadge.stale { background: var(--amber-bg); color: var(--amber-text); }
+  .livebadge.stale::before { background: var(--amber); }
+  button.reseed {
+    border: 1px solid var(--line); background: var(--panel); color: #45607e;
+    padding: 7px 13px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+  }
+  button.reseed:hover { border-color: #c7d2e0; }
+  button.reseed:disabled { opacity: 0.55; cursor: default; }
+  h1 { font-size: 29px; letter-spacing: -0.03em; margin: 14px 0 6px; font-weight: 700; }
+  .lede { margin: 0; color: var(--muted); font-size: 14px; max-width: 70ch; }
+  .thesis {
+    margin: 18px 0 0; padding: 14px 18px; background: #eef3fb;
+    border: 1px solid #d9e4f4; border-left: 3px solid var(--blue);
+    border-radius: 8px; font-size: 13px; color: #33465f; max-width: 80ch;
+  }
+  .thesis strong { color: var(--ink); }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 26px 0 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .stat .label { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat .num { font-size: 30px; line-height: 1.15; letter-spacing: -0.03em; font-weight: 700; margin: 8px 0 2px; }
+  .stat small { color: var(--subtle); font-size: 11px; }
+  .stat.corrected .num { color: var(--green); }
+  .stat.contradicted .num { color: var(--red); }
+  .stat.open .num { color: var(--amber-text); }
+  section.block { margin-top: 30px; }
+  .section-head h2 { margin: 0 0 4px; font-size: 17px; letter-spacing: -0.01em; font-weight: 650; }
+  .section-head .caption { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; max-width: 80ch; }
+  .case {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 24px 26px; margin-bottom: 20px;
+  }
+  .case.hero { border-top: 3px solid var(--green); }
+  .case.contra { border-top: 3px solid var(--red); }
+  .case-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .case-id { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: 0.03em; }
+  .case-title { font-size: 18px; margin: 4px 0 0; font-weight: 650; letter-spacing: -0.01em; }
+  .case-sub { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+  .statepill { font-size: 11px; white-space: nowrap; padding: 5px 11px; border-radius: 100px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+  .statepill.corrected { background: var(--green-bg); color: var(--green-text); }
+  .statepill.sustained { background: var(--green-bg); color: var(--green-text); }
+  .statepill.open { background: var(--amber-bg); color: var(--amber-text); }
+  .statepill.contra { background: var(--red-bg); color: var(--red-text); }
+  .values {
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center;
+    margin: 18px 0 4px; padding: 14px 16px; background: #f7f9fc;
+    border: 1px solid #edf0f4; border-radius: 10px; max-width: 460px;
+  }
+  .values small { display: block; color: var(--subtle); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin-bottom: 4px; }
+  .values .v { font-weight: 650; font-size: 15px; }
+  .values .arrow { color: var(--subtle); font-size: 16px; text-align: center; }
+  .trail { list-style: none; margin: 20px 0 0; padding: 0; position: relative; }
+  .trail::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 10px; width: 2px; background: var(--line); }
+  .step { position: relative; padding: 0 0 18px 30px; }
+  .step:last-child { padding-bottom: 0; }
+  .step::before {
+    content: ""; position: absolute; left: 0; top: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--panel); border: 2px solid var(--subtle);
+  }
+  .step.detect::before { border-color: var(--amber); }
+  .step.claim::before { border-color: var(--blue); }
+  .step.clean::before { border-color: var(--green); }
+  .step.verify::before { border-color: var(--green); background: var(--green); }
+  .step.contra::before { border-color: var(--red); background: var(--red); }
+  .step .when { font-size: 11px; color: var(--subtle); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .step .what { font-size: 14px; font-weight: 600; margin: 2px 0 0; }
+  .step .detail { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+  .step .actor { color: var(--ink); font-weight: 600; }
+  .claimnote, .verifynote {
+    margin: 8px 0 0; padding: 10px 12px; border-radius: 7px; font-size: 12.5px; line-height: 1.5;
+  }
+  .claimnote { background: var(--blue-bg); color: #2b4a7e; border-left: 2px solid var(--blue); }
+  .verifynote { background: var(--green-bg); color: var(--green-text); border-left: 2px solid var(--green); }
+  .contranote { background: var(--red-bg); color: var(--red-text); border-left: 2px solid var(--red); }
+  .outcome { margin: 20px 0 0; padding: 14px 16px; border-radius: 9px; font-size: 13px; line-height: 1.55; }
+  .outcome.good { background: var(--green-bg); color: var(--green-text); }
+  .outcome.bad { background: var(--red-bg); color: var(--red-text); }
+  .outcome strong { font-weight: 700; }
+  table.backlog { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.backlog th, table.backlog td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.backlog th { font-weight: 600; color: var(--subtle); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+  table.backlog td.opp { font-weight: 600; }
+  .mini { font-size: 11px; color: var(--muted); }
+  .empty { padding: 28px; text-align: center; color: var(--subtle); font-size: 13px; background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; }
+  footer { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.6; }
+  footer strong { color: var(--ink); }
+  footer code { background: #f0f3f8; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #45607e; }
+  .endpoint-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .endpoint { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: #f0f3f8; color: #45607e; padding: 3px 8px; border-radius: 5px; }
+  @media (max-width: 820px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .values { max-width: none; }
+  }
+</style>
+</head>
+<body>
+<main class="shell">
+
+  <div class="topline">
+    <span class="brand">Revenue Systems Reconciler</span>
+    <div class="controls">
+      <span class="livebadge" id="livebadge">Live from API</span>
+      <button class="reseed" id="reseed">Reseed demo data</button>
+    </div>
+  </div>
+
+  <h1>Incident lifecycle</h1>
+  <p class="lede">Salesforce CRM reconciled against NetSuite ERP. This page is a client of the API: it reads persisted incident episodes, it does not recompute anything.</p>
+
+  <div class="thesis">
+    <strong>Evidence, not alarms.</strong> Every incident carries its own proof: what each run detected, what an operator claimed they fixed, and whether a later run and an independent reviewer actually confirmed it. That is what separates a correction that held from a claim that did not.
+  </div>
+
+  <section class="stats" id="stats" aria-label="Summary"></section>
+
+  <section class="block" id="hero-block">
+    <div class="section-head">
+      <h2>A correction that held</h2>
+      <p class="caption">Detected, corrected by an operator, confirmed by the next runs, then independently verified. The full arc, read from the evidence trail.</p>
+    </div>
+    <div id="hero"></div>
+  </section>
+
+  <section class="block" id="contra-block">
+    <div class="section-head">
+      <h2>A claim the evidence contradicted</h2>
+      <p class="caption">An operator recorded a fix, but the discrepancy kept appearing. The system does not take the claim on faith; a later detection marks it contradicted.</p>
+    </div>
+    <div id="contra"></div>
+  </section>
+
+  <section class="block" id="backlog-block">
+    <div class="section-head">
+      <h2>Still open</h2>
+      <p class="caption">Discrepancies detected on every run with no resolution recorded yet. The working backlog.</p>
+    </div>
+    <div id="backlog"></div>
+  </section>
+
+  <footer>
+    <strong>How this reads the system.</strong> The page calls the API and renders what it returns; the API returns the persisted projection, so two viewers see the same answer and nothing is re-classified per request.
+    <div class="endpoint-row">
+      <span class="endpoint">GET /incidents</span>
+      <span class="endpoint">GET /incidents/{id}</span>
+      <span class="endpoint">POST /runs</span>
+      <span class="endpoint">POST /demo/seed</span>
+    </div>
+    <p style="margin:12px 0 0;">The hero and contradicted cases are chosen by lifecycle state, not hard-coded, so this page stays honest if the underlying data changes. Prototype for a portfolio, not a production deployment: the write endpoints are unauthenticated here.</p>
+  </footer>
+
+</main>
+
+<script>
+// Served by FastAPI, so the API is same-origin. Opened as a bare file, fall
+// back to the local dev server.
+const API = (location.protocol === "file:") ? "http://127.0.0.1:8000" : "";
+
+const fmtMoney = (v) => {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+};
+const fmtDate = (s) => s ? new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—";
+const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c]));
+const prettyConcept = (c) => c ? c.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase()) : "Record presence";
+const systemName = (s) => ({ netsuite: "NetSuite", salesforce: "Salesforce" }[(s || "").toLowerCase()] || prettyConcept(s));
+
+async function getJSON(path, opts) {
+  const r = await fetch(API + path, opts);
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.json();
+}
+
+function setBadge(ok) {
+  const b = document.getElementById("livebadge");
+  if (ok) { b.className = "livebadge"; b.textContent = "Live from API"; }
+  else { b.className = "livebadge stale"; b.textContent = "API not reachable"; }
+}
+
+function renderStats(list) {
+  const total = list.total;
+  const open = list.incidents.filter(i => i.state === "open").length;
+  const corrected = list.incidents.filter(i => i.state === "corrected" || i.state === "sustained").length;
+  const contradicted = list.incidents.filter(i => i.claim_contradicted).length;
+  const cells = [
+    ["Incident episodes", total, "Across the recorded runs"],
+    ["Open", open, "Detected, not yet corrected", "open"],
+    ["Corrected", corrected, "Closed by an observed fix", "corrected"],
+    ["Contradicted claims", contradicted, "Said fixed, detected again", "contradicted"],
+  ];
+  const wrap = document.getElementById("stats");
+  wrap.innerHTML = "";
+  for (const [label, num, sub, cls] of cells) {
+    wrap.appendChild(el(`<div class="stat ${cls || ""}">
+      <div class="label">${esc(label)}</div>
+      <div class="num">${num}</div>
+      <small>${esc(sub)}</small></div>`));
+  }
+}
+
+function episodeLabel(key) {
+  // incident_key is "OPP-010|field_discrepancy|contract_value" or
+  // "OPP-012|missing_record|missing_from:netsuite".
+  const parts = key.split("|");
+  const opp = parts[0];
+  if (parts[1] === "missing_record") {
+    const side = (parts[2] || "").replace("missing_from:", "");
+    return { opp, title: "Missing from " + systemName(side), kind: "missing", side };
+  }
+  return { opp, title: prettyConcept(parts[2]), kind: "field" };
+}
+
+function stepDetect(occ, label) {
+  let detail;
+  if (label.kind === "missing") {
+    detail = `Present in Salesforce, absent from ${esc(systemName(label.side))}. Flagged for a human; no field to auto-correct.`;
+  } else {
+    detail = `Salesforce <strong>${fmtMoney(occ.sf_value)}</strong> vs NetSuite <strong>${fmtMoney(occ.ns_value)}</strong>` +
+             (occ.rule_applied && occ.rule_applied !== "none" ? ` — ${esc(occ.rule_applied)} rule` : "");
+  }
+  return `<li class="step detect"><div class="when">Run ${fmtDate(occ.detected_at)} · detection</div>
+    <div class="what">Discrepancy detected</div><div class="detail">${detail}</div></li>`;
+}
+
+function renderHero(d) {
+  const label = episodeLabel(d.incident_key);
+  const first = d.occurrences[0] || {};
+  const stateCls = d.state === "sustained" ? "sustained" : "corrected";
+  const steps = [];
+  steps.push(stepDetect(first, label));
+  if (d.resolution) {
+    steps.push(`<li class="step claim"><div class="when">${fmtDate(d.resolution.resolved_at)} · operator claim</div>
+      <div class="what">Fix recorded by <span class="actor">${esc(d.resolution.actor)}</span></div>
+      <div class="claimnote">${esc(d.resolution.note || "")}</div></li>`);
+  }
+  steps.push(`<li class="step clean"><div class="when">Next runs · clean</div>
+    <div class="what">Discrepancy gone</div>
+    <div class="detail">${d.clean_count} consecutive clean run${d.clean_count === 1 ? "" : "s"} since the fix. The episode closed to <em>corrected</em> and is being monitored.</div></li>`);
+  if (d.verification) {
+    steps.push(`<li class="step verify"><div class="when">${fmtDate(d.verification.verified_at)} · independent check</div>
+      <div class="what">Verified by <span class="actor">${esc(d.verification.actor)}</span></div>
+      <div class="verifynote">${esc(d.verification.note || "")}</div></li>`);
+  }
+  const sustainNote = d.state === "sustained"
+    ? "The correction is <strong>sustained</strong>: the clean streak passed the policy threshold with a verified claim behind it."
+    : `The correction is <strong>holding</strong>. Policy marks it <em>sustained</em> after a third consecutive clean run; it has ${d.clean_count} so far.`;
+  return el(`<div class="case hero">
+    <div class="case-top">
+      <div><div class="case-id">${esc(label.opp)}</div>
+        <div class="case-title">${esc(label.title)}</div>
+        <div class="case-sub">Opened ${fmtDate(d.opened_at)} · episode ${d.episode_number}</div></div>
+      <span class="statepill ${stateCls}">${esc(d.state)}</span>
+    </div>
+    ${label.kind !== "missing" ? `<div class="values">
+      <div><small>Salesforce (approved)</small><div class="v">${fmtMoney(first.sf_value)}</div></div>
+      <div class="arrow">vs</div>
+      <div><small>NetSuite (was)</small><div class="v">${fmtMoney(first.ns_value)}</div></div></div>` : ""}
+    <ul class="trail">${steps.join("")}</ul>
+    <div class="outcome good">${sustainNote}</div>
+  </div>`);
+}
+
+function renderContra(d) {
+  const label = episodeLabel(d.incident_key);
+  const steps = [];
+  d.occurrences.forEach((occ, idx) => {
+    if (idx === 0) {
+      steps.push(stepDetect(occ, label));
+      if (d.resolution) {
+        steps.push(`<li class="step claim"><div class="when">${fmtDate(d.resolution.resolved_at)} · operator claim</div>
+          <div class="what">Fix recorded by <span class="actor">${esc(d.resolution.actor)}</span></div>
+          <div class="claimnote">${esc(d.resolution.note || "")}</div></li>`);
+      }
+    } else {
+      steps.push(`<li class="step contra"><div class="when">Run ${fmtDate(occ.detected_at)} · detected again</div>
+        <div class="what">Still present after the claimed fix</div>
+        <div class="detail">The discrepancy reappeared, so the recorded resolution is contradicted by evidence.</div></li>`);
+    }
+  });
+  return el(`<div class="case contra">
+    <div class="case-top">
+      <div><div class="case-id">${esc(label.opp)}</div>
+        <div class="case-title">${esc(label.title)}</div>
+        <div class="case-sub">Opened ${fmtDate(d.opened_at)} · last seen ${fmtDate(d.last_detected_at)} · ${d.occurrences.length} detections</div></div>
+      <span class="statepill contra">claim contradicted</span>
+    </div>
+    <ul class="trail">${steps.join("")}</ul>
+    <div class="outcome bad"><strong>The claim did not hold.</strong> A stated fix is only as good as the next run. Because the discrepancy was detected again, the episode stays open and the claim is flagged rather than trusted.</div>
+  </div>`);
+}
+
+function renderBacklog(list, excludeIds) {
+  const rows = list.incidents
+    .filter(i => i.state === "open" && !excludeIds.has(i.id))
+    .sort((a, b) => a.incident_key.localeCompare(b.incident_key));
+  const wrap = document.getElementById("backlog");
+  if (!rows.length) { wrap.appendChild(el(`<div class="empty">No other open incidents.</div>`)); return; }
+  const table = el(`<table class="backlog"><thead><tr>
+    <th>Opportunity</th><th>Discrepancy</th><th>Opened</th><th>Last detected</th></tr></thead><tbody></tbody></table>`);
+  const tb = table.querySelector("tbody");
+  for (const i of rows) {
+    const label = episodeLabel(i.incident_key);
+    tb.appendChild(el(`<tr>
+      <td class="opp">${esc(label.opp)}</td>
+      <td>${esc(label.title)}</td>
+      <td class="mini">${fmtDate(i.opened_at)}</td>
+      <td class="mini">${fmtDate(i.last_detected_at)}</td></tr>`));
+  }
+  wrap.appendChild(table);
+}
+
+async function load() {
+  try {
+    const list = await getJSON("/incidents?limit=200");
+    setBadge(true);
+    document.getElementById("hero").innerHTML = "";
+    document.getElementById("contra").innerHTML = "";
+    document.getElementById("backlog").innerHTML = "";
+
+    if (!list.total) {
+      renderStats(list);
+      document.getElementById("hero").appendChild(el(`<div class="empty">No incident data yet. Click <strong>Reseed demo data</strong> to build the demonstration history.</div>`));
+      document.getElementById("contra-block").style.display = "none";
+      document.getElementById("backlog-block").style.display = "none";
+      return;
+    }
+    document.getElementById("contra-block").style.display = "";
+    document.getElementById("backlog-block").style.display = "";
+    renderStats(list);
+
+    // Choose cases by lifecycle state, not by hard-coded opportunity id.
+    const heroRow = list.incidents.find(i => (i.state === "corrected" || i.state === "sustained"));
+    const contraRow = list.incidents.find(i => i.claim_contradicted);
+    const excludeIds = new Set();
+
+    if (heroRow) {
+      const d = await getJSON("/incidents/" + heroRow.id);
+      document.getElementById("hero").appendChild(renderHero(d));
+      excludeIds.add(heroRow.id);
+      document.getElementById("hero-block").style.display = "";
+    } else {
+      document.getElementById("hero-block").style.display = "none";
+    }
+    if (contraRow) {
+      const d = await getJSON("/incidents/" + contraRow.id);
+      document.getElementById("contra").appendChild(renderContra(d));
+      excludeIds.add(contraRow.id);
+      document.getElementById("contra-block").style.display = "";
+    } else {
+      document.getElementById("contra-block").style.display = "none";
+    }
+
+    renderBacklog(list, excludeIds);
+  } catch (e) {
+    setBadge(false);
+    document.getElementById("hero").innerHTML = "";
+    document.getElementById("hero").appendChild(el(`<div class="empty">Could not reach the API at <code>${API || location.origin}</code>. Start it with <code>uvicorn api.main:app</code> and reload.</div>`));
+  }
+}
+
+document.getElementById("reseed").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true; btn.textContent = "Seeding…";
+  try {
+    await getJSON("/demo/seed", { method: "POST" });
+    await load();
+  } catch (e) {
+    setBadge(false);
+  } finally {
+    btn.disabled = false; btn.textContent = "Reseed demo data";
+  }
+});
+
+load();
+</script>
+</body>
+</html>

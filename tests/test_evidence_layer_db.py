@@ -48,7 +48,7 @@ CUTOFF = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
 NOW = datetime(2026, 11, 1, 6, 0, tzinfo=timezone.utc)
 RULESET = "v1"
 SF_BYTES = b"salesforce-export-v1"
-NS_BYTES = b"mission-control-export-v1"
+NS_BYTES = b"netsuite-export-v1"
 
 # The ten field concepts plus the record-presence pseudo-concept, matching
 # the v1 ruleset seeded by migration 0002.

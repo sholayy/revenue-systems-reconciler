@@ -97,7 +97,7 @@ class SalesforceRecord(BaseModel):
     handoff_submitted: Optional[bool] = None
 
 
-class MissionControlRecord(BaseModel):
+class NetSuiteRecord(BaseModel):
     """
     A single NetSuite project record. Field names match the mock
     CSV; the adapter in main.py renames them to the shared vocabulary
@@ -122,7 +122,7 @@ class ReconcileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     salesforce_records: list[SalesforceRecord]
-    netsuite_records: list[MissionControlRecord]
+    netsuite_records: list[NetSuiteRecord]
     run_timestamp: datetime = Field(..., description="UTC ISO 8601 with timezone.")
 
     @field_validator("run_timestamp")
@@ -225,7 +225,7 @@ class IncidentList(BaseModel):
 
 
 class Occurrence(BaseModel):
-    """One detection within an episode."""
+    """One detection within an episode, with the disagreement that backs it."""
     model_config = ConfigDict(extra="forbid")
 
     id: str
@@ -233,6 +233,13 @@ class Occurrence(BaseModel):
     detected_at: datetime
     bucket: Optional[str] = None
     action: Optional[str] = None
+    concept: Optional[str] = None
+    rule_applied: Optional[str] = None
+    root_cause: Optional[str] = None
+    reason: Optional[str] = None
+    sf_value: Optional[object] = None
+    ns_value: Optional[object] = None
+    winning_system: Optional[str] = None
 
 
 class ResolutionTrail(BaseModel):
@@ -241,6 +248,7 @@ class ResolutionTrail(BaseModel):
     id: str
     actor: str
     resolved_at: datetime
+    note: Optional[str] = None
     contradicted: bool
 
 
@@ -250,6 +258,20 @@ class VerificationTrail(BaseModel):
     id: str
     actor: str
     verified_at: datetime
+    note: Optional[str] = None
+
+
+class DemoSeedResponse(BaseModel):
+    """Result of seeding the demonstration tenant's incident history."""
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str
+    runs: int
+    hero_incident_key: str
+    contradicted_incident_key: str
+    incident_keys: int
+    episodes: int
+    occurrences: int
 
 
 class IncidentDetail(IncidentSummary):

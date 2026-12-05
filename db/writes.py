@@ -34,9 +34,11 @@ from db.models import (
     concept_evaluations,
     observations,
     reconciliation_runs,
+    resolution_events,
     run_expected_evaluations,
     run_input_manifest,
     source_events,
+    verification_events,
 )
 
 
@@ -747,3 +749,102 @@ def mark_run_completed(
             f"Run {reconciliation_run_id} was not in 'started' state at "
             "completion time; concurrent completion suspected."
         )
+
+
+# -------------------------------------------------------------------
+# Operator events: resolution claims and independent verifications.
+#
+# These are not produced by a reconciliation run. They record what a
+# human did after an incident was detected: a resolution is an operator's
+# claim that the incident was fixed; a verification is a second person's
+# independent confirmation of that claim. The lifecycle projector reads
+# both to decide whether a correction is merely claimed, contradicted by a
+# later detection, or sustained. Keeping them behind validated helpers
+# means the distinct-actor rule and the timezone discipline hold wherever
+# the events enter, not just in tests.
+# -------------------------------------------------------------------
+
+def insert_resolution_event(
+    session: Session,
+    *,
+    tenant_id: str,
+    incident_key: str,
+    actor: str,
+    resolved_at: datetime,
+    note: str | None = None,
+    recorded_at: datetime | None = None,
+    id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Record an operator's claim that an incident was fixed.
+
+    This annotates the incident; it never closes it. Only a later clean
+    run closes an episode, and the claim is what lets a sustained clean
+    streak be attributed to a real fix rather than luck. Raises on naive
+    datetimes. Returns the event id.
+    """
+    _require_aware("resolved_at", resolved_at)
+    if recorded_at is None:
+        recorded_at = _utc_now()
+    else:
+        _require_aware("recorded_at", recorded_at)
+    event_id = id or uuid.uuid4()
+    session.execute(
+        insert(resolution_events).values(
+            id=event_id,
+            tenant_id=tenant_id,
+            incident_key=incident_key,
+            actor=actor,
+            resolved_at=resolved_at,
+            note=note,
+            recorded_at=recorded_at,
+        )
+    )
+    return event_id
+
+
+def insert_verification_event(
+    session: Session,
+    *,
+    tenant_id: str,
+    resolution_event_id: uuid.UUID,
+    resolution_actor: str,
+    actor: str,
+    verified_at: datetime,
+    note: str | None = None,
+    recorded_at: datetime | None = None,
+    id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Record a second person's independent confirmation of a resolution.
+
+    The verifier must differ from the operator who claimed the fix: a claim
+    confirmed by its own author is not independent. That rule is enforced in
+    the schema (a distinct-actor check and a composite FK that pins
+    `resolution_actor` to the referenced resolution's actor); this helper
+    refuses the same-actor case up front so the caller gets a clear error
+    instead of an integrity violation. A verification records confirmation
+    at a point in time; it does not override a later contradiction.
+    """
+    _require_aware("verified_at", verified_at)
+    if recorded_at is None:
+        recorded_at = _utc_now()
+    else:
+        _require_aware("recorded_at", recorded_at)
+    if actor == resolution_actor:
+        raise EvidenceIntegrityError(
+            "A verification must be made by a different actor than the "
+            f"resolution it confirms; both were {actor!r}."
+        )
+    event_id = id or uuid.uuid4()
+    session.execute(
+        insert(verification_events).values(
+            id=event_id,
+            tenant_id=tenant_id,
+            resolution_event_id=resolution_event_id,
+            resolution_actor=resolution_actor,
+            actor=actor,
+            verified_at=verified_at,
+            note=note,
+            recorded_at=recorded_at,
+        )
+    )
+    return event_id

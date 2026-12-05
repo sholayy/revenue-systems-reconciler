@@ -17,21 +17,24 @@ Design:
     schema evolves, it is updated in api/schemas.py or handoff/schemas.py.
 """
 
+import pathlib
 import uuid
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from config import load_config, normalize_dataframes
 from db import reads
+from db.demo_seed import seed_demo
 from db.ingest import DEFAULT_TENANT, run_and_persist
 from db.session import get_session
 from handoff.eligibility import evaluate_eligibility
 from rules import classify_discrepancies as _classify
 
 from api.schemas import (
+    DemoSeedResponse,
     Discrepancy,
     EligibilityRequest,
     EligibilityResponse,
@@ -42,6 +45,10 @@ from api.schemas import (
     ReconcileResponse,
     RunResponse,
 )
+
+# The API-driven dashboard is a static client served from this app so it
+# reads the same origin it fetches from (no CORS, no separate host).
+_DASHBOARD_FILE = pathlib.Path(__file__).parent / "static" / "dashboard.html"
 
 
 # Load and validate configuration at module import. The reviewer asked for
@@ -320,3 +327,32 @@ def get_incident(episode_id: uuid.UUID, session: Session = Depends(get_db)) -> I
     if incident is None:
         raise HTTPException(status_code=404, detail=f"No incident episode {episode_id}.")
     return IncidentDetail(**incident)
+
+
+# -------------------------------------------------------------------
+# Demonstration data and dashboard
+# -------------------------------------------------------------------
+
+@app.post(
+    "/demo/seed",
+    response_model=DemoSeedResponse,
+    tags=["demo"],
+    summary="Build the demonstration tenant's three-run incident history.",
+)
+def seed_demo_data(session: Session = Depends(get_db)) -> DemoSeedResponse:
+    """Reset the demonstration tenant and build its end-to-end incident story:
+    one correction that held and was independently verified, one claimed fix
+    that a later run contradicted, and a backlog of still-open discrepancies.
+
+    Idempotent and self-contained, so the dashboard has real lifecycle data to
+    read on a fresh database. This is demonstration scaffolding; a production
+    deployment would put it behind authentication or drop it entirely."""
+    return DemoSeedResponse(**seed_demo(session, tenant_id=DEFAULT_TENANT))
+
+
+@app.get("/", include_in_schema=False)
+def dashboard() -> FileResponse:
+    """Serve the incident dashboard. It is a client of the endpoints above:
+    it fetches /incidents and /incidents/{id} from this same origin and
+    renders the lifecycle story."""
+    return FileResponse(_DASHBOARD_FILE, media_type="text/html")

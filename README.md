@@ -34,15 +34,40 @@ A clean run is positive proof that the two systems agree, not the absence of a f
 
 Four operations stay separate on purpose: detect a discrepancy, establish its cause, authorize a correction, and verify it held. Authorizing a write to a live system is a human decision, so it has no code path. A mismatch proves the records differ, not which one is right.
 
-The schema, migration, write path, and the incident-lifecycle projection on top (operator claim, independent verification, sustained correction) are built and tested. The projection is a rebuildable, deterministic view over the evidence; wiring it into the operational flow and the dashboard is the next increment. See `docs/decisions/0006-incident-lifecycle-and-classification-decisions.md`.
+The schema, migration, write path, and the incident-lifecycle projection on top (operator claim, independent verification, sustained correction) are built and tested. The projection is a rebuildable, deterministic view over the evidence. Increment 3 drives a run end to end (evidence, completion, projection rebuild) in one transaction, makes a repeated run idempotent, and exposes the result over an API, so the dashboard reads live incident history rather than a flat file. See `docs/decisions/0006-incident-lifecycle-and-classification-decisions.md` and `docs/decisions/0007-operational-persistence-and-read-api.md`.
 
 ## Built vs designed
 
-Built: the SOP classifier and chronology rules (`rules.py`), the batch runner (`reconcile.py`), handoff eligibility (`handoff/`), a FastAPI service (`api/`), a seeded synthetic data generator, the PostgreSQL event store and evidence layer (Alembic migrations 0001 and 0002), the incident-lifecycle projection (migration 0003, `lifecycle.py`, `db/projection.py`), and the dashboard and weekly rollup. 182 tests, the database ones against PostgreSQL 16.
+Built: the SOP classifier and chronology rules (`rules.py`), the batch runner (`reconcile.py`), handoff eligibility (`handoff/`), a FastAPI service (`api/`), a seeded synthetic data generator, the PostgreSQL event store and evidence layer (Alembic migrations 0001 and 0002), the incident-lifecycle projection (migration 0003, `lifecycle.py`, `db/projection.py`), the operational persistence and read API that drives a run end to end and serves the result (migration 0004, `db/ingest.py`, `db/reads.py`, `POST /runs`, `GET /incidents`), the API-driven incident dashboard (`api/static/dashboard.html`), the batch dashboard, and the weekly rollup. 198 tests, the database ones against PostgreSQL 16.
 
 Designed, not built: a write-back layer with `proposed → applied → failed` tracking, and an orchestration layer for live webhooks.
 
 Not in scope: real Salesforce or NetSuite integration, API authentication, and role-based control over who edits the SOP.
+
+## Run the incident dashboard
+
+The API serves the dashboard at `/` and the JSON it reads. The dashboard is a client of the API, not a flat file: it fetches incident episodes and renders their lifecycle.
+
+```bash
+# 1. Point at a local Postgres and bring the dev database to the latest schema.
+#    This creates all 13 tables (evidence, projection, operator events).
+export DATABASE_URL="postgresql+psycopg2://deal_desk:deal_desk_dev@localhost:5432/deal_desk"
+ALEMBIC_DATABASE_URL="$DATABASE_URL" alembic upgrade head
+
+# 2. Start the API. It serves the dashboard at / and the /incidents endpoints.
+uvicorn api.main:app
+
+# 3. Build the demonstration incident history (or click "Reseed demo data" in the page).
+#    Three runs over the bundled exports: one correction that held and was verified,
+#    one claimed fix the next run contradicted, and a backlog of open discrepancies.
+curl -X POST http://localhost:8000/demo/seed
+
+# 4. Open the dashboard and the API docs.
+open http://localhost:8000/        # the incident dashboard
+open http://localhost:8000/docs    # the OpenAPI UI for every endpoint
+```
+
+Step 1 migrates; step 2 serves; step 3 writes the demo lifecycle to the database; step 4 shows it. The static preview linked at the top is a one-run export of the batch dashboard, so it loads without a database; this live dashboard shows the full incident history over time.
 
 ## Known limits
 
@@ -51,6 +76,7 @@ Not in scope: real Salesforce or NetSuite integration, API authentication, and r
 - Single-tenant demo. The schema carries `tenant_id` and enforces tenant isolation at the database; the demo data uses one tenant.
 - Simulated clock. `contract.yaml` pins `simulated_now` so runs and tests are reproducible.
 - No API auth. Local development only.
+- The demo incident history is seeded (`db/demo_seed.py`): three runs over the bundled exports, plus the operator claim and verification events a live deployment would receive from people. It is demonstration scaffolding on the same persistence path a production ingester would use, not part of the engine.
 
 ## Design notes
 
